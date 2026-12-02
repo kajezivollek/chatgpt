@@ -77,7 +77,6 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
 .js .tile{transition:background .6s,border-color .6s,transform .6s}
 .js .tile:not(.in){background:transparent;border-color:transparent;transform:scale(.94)}
 .draw{position:absolute;z-index:97;pointer-events:none;border:1.5px dashed var(--accent);background:#d9775714;border-radius:26px}
-.draw.sm{border-radius:14px}
 .draw span{position:absolute;right:-1px;bottom:-21px;font:700 8px/1 ui-monospace,SFMono-Regular,monospace;padding:3px 6px;border-radius:4px;background:var(--accent);color:#1a0f0a;white-space:nowrap}
 
 /* cursors (anchored to the page, so they scroll with it) */
@@ -172,7 +171,7 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
     <footer data-t="6">Ember is a fictional product. Every pixel on this page was placed by a very large number of very small cursors.</footer>
   </section>
 </div>
-<div class="count"><i></i><b id="n">0</b> cursors building this page</div>
+<div class="count"><i></i><b id="n">0</b> claudes, each with one job</div>
 
 <script>
 (() => {
@@ -241,43 +240,64 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
   }
   document.documentElement.classList.add('js');
 
-  /* ---- cursor swarm ---- */
-  const MAX = 64, pool = [], waiters = [], counter = document.getElementById('n');
-  const NS = 'http://www.w3.org/2000/svg';
-  const tally = () => counter.textContent = pool.filter(c => c._busy).length;
+  /* ---- the crew: one stationary claude per job, parked on what it built ---- */
+  const crew = [], counter = document.getElementById('n');
+  const EASE = 'cubic-bezier(.4,.1,.2,1)';
+  // layout-space rect (ignores transforms, so it stays correct while things animate or the page is zoomed)
+  const pr = el => {
+    let x = 0, y = 0, e = el;
+    while (e) {
+      x += e.offsetLeft; y += e.offsetTop;
+      const p = e.offsetParent;
+      if (p && p !== document.body) { x += p.clientLeft; y += p.clientTop; }
+      e = p;
+    }
+    return { left: x, top: y, right: x + el.offsetWidth, bottom: y + el.offsetHeight, width: el.offsetWidth, height: el.offsetHeight };
+  };
+  const roleOf = el => {
+    if (el.matches('h1')) return 'headline';
+    if (el.matches('h2')) return 'heading';
+    if (el.matches('h3')) return 'title';
+    if (el.matches('.eyebrow')) return 'label';
+    if (el.matches('footer')) return 'footer';
+    if (el.matches('p,.lede,.sub')) return 'copy';
+    if (el.matches('.btn')) return el.closest('nav') ? 'link' : 'button';
+    if (el.matches('.logo')) return 'logo';
+    if (el.matches('.big')) return 'stat';
+    if (el.matches('.spec')) return 'spec';
+    if (el.matches('.swatches i')) return 'color';
+    if (el.matches('nav a')) return 'link';
+    if (el.matches('.tile')) return 'box';
+    return 'part';
+  };
 
-  function mk() {
+  function spawn(label) {
     const c = document.createElement('div'), hue = rand(10, 28);
     c.className = 'cur';
     c.style.setProperty('--c', `hsl(${hue} 70% ${rand(58, 66)}%)`);
-    c.innerHTML = `<svg viewBox="0 0 14 15"><path d="M1 1v11.5l3.2-2.9 2.1 4.6 2-.9-2.1-4.5 4.3-.2z" fill="var(--c)" stroke="#1a0f0a" stroke-width="1"/></svg><span>claude·${String(pool.length + 1).padStart(2, '0')}</span>`;
+    c.innerHTML = `<svg viewBox="0 0 14 15"><path d="M1 1v11.5l3.2-2.9 2.1 4.6 2-.9-2.1-4.5 4.3-.2z" fill="var(--c)" stroke="#1a0f0a" stroke-width="1"/></svg><span>claude·${label}</span>`;
     c._x = Math.random() < .5 ? -30 : innerWidth + 30; c._y = scrollY + rand(0, innerHeight);
     c.style.transform = `translate(${c._x}px,${c._y}px)`;
     document.body.append(c);
+    requestAnimationFrame(() => c.style.opacity = 1);
+    crew.push(c); counter.textContent = crew.length;
     return c;
   }
-  const take = c => { c._busy = true; clearTimeout(c._t); c.style.opacity = 1; tally(); return c; };
-  async function grab() {
-    let c = pool.find(c => !c._busy);
-    if (!c && pool.length < MAX) { c = mk(); pool.push(c); }
-    if (c) return take(c);
-    return new Promise(r => waiters.push(r));
-  }
-  function release(c) {
-    const w = waiters.shift();
-    if (w) return w(c);
-    c._busy = false; tally();
-    c._t = setTimeout(() => { if (!c._busy) c.style.opacity = 0; }, rand(900, 2600));
-  }
-  const EASE = 'cubic-bezier(.4,.1,.2,1)';
-  // page-space rect (cursors live in the page, not the viewport)
-  const pr = el => {
-    const r = el.getBoundingClientRect(), l = r.left + scrollX, t = r.top + scrollY;
-    return { left: l, top: t, right: l + r.width, bottom: t + r.height, width: r.width, height: r.height };
+  // parking = anchoring to an element, so the cursor follows layout changes (resize, zoom, reflow)
+  const place = c => {
+    const a = c._a; if (!a) return;
+    const r = pr(a.el);
+    c._x = r.left + a.fx * r.width; c._y = r.top + a.fy * r.height;
+    c.style.transform = `translate(${c._x}px,${c._y}px)`;
   };
+  const park = (c, el, fx, fy) => { c._a = { el, fx, fy }; place(c); };
+  const placeAll = () => crew.forEach(place);
+  new ResizeObserver(placeAll).observe(document.body);
+  addEventListener('resize', placeAll); addEventListener('load', placeAll);
+  if (document.fonts) document.fonts.ready.then(placeAll);
+
   async function fly(c, x, y, d = 600, straight = false) {
     const x0 = c._x, y0 = c._y;
-    x = Math.max(8, Math.min(innerWidth - 24, x)); y = Math.max(8, Math.min(document.documentElement.scrollHeight - 16, y));
     c._x = x; c._y = y;
     const far = !straight && Math.hypot(x - x0, y - y0) > 80, j = far ? 110 : 12;
     const kf = [{ transform: `translate(${x0}px,${y0}px)` }, { transform: `translate(${x}px,${y}px)` }];
@@ -294,9 +314,9 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
     c.animate([{ scale: 1 }, { scale: .75 }, { scale: 1 }], { duration: 160 });
   }
   // a cursor drags out a box (Figma-style), helpers pull the other corners
-  async function drawBox(c, x0, y0, w, h, d, cls = '', helpers = []) {
+  async function drawBox(c, x0, y0, w, h, d, helpers = []) {
     const o = document.createElement('div'), tag = document.createElement('span');
-    o.className = 'draw ' + cls; o.style.left = x0 + 'px'; o.style.top = y0 + 'px';
+    o.className = 'draw'; o.style.left = x0 + 'px'; o.style.top = y0 + 'px';
     o.style.width = o.style.height = '0px'; o.append(tag); document.body.append(o);
     const a = o.animate([{ width: '0px', height: '0px' }, { width: w + 'px', height: h + 'px' }], { duration: d, easing: EASE, fill: 'forwards' });
     (function f() { tag.textContent = `${Math.round(o.offsetWidth)} × ${Math.round(o.offsetHeight)}`; if (a.playState === 'running') requestAnimationFrame(f); })();
@@ -307,11 +327,11 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
 
   /* ---- builders ---- */
   async function buildPlain(el) {
-    const c = await grab(), r = pr(el);
-    await fly(c, r.left + r.width * rand(.25, .75), r.top + r.height * rand(.25, .75), rand(500, 800));
+    const c = spawn(roleOf(el)), r = pr(el), fx = rand(.25, .75), fy = rand(.25, .75);
+    await fly(c, r.left + r.width * fx, r.top + r.height * fy, rand(500, 800));
     click(c); el.classList.add('in');
     if (el.dataset.count) countUp(el);
-    release(c);
+    park(c, el, fx, fy);
   }
   function countUp(el) {
     const end = +el.dataset.count, t0 = performance.now(), node = el.firstChild;
@@ -322,48 +342,39 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
     })(t0);
   }
   async function buildText(el) {
-    const ws = $('.w', el), size = +el.dataset.t || 5, chunks = [];
+    const ws = $('.w', el), size = +el.dataset.t || 5, chunks = [], role = roleOf(el);
     for (let i = 0; i < ws.length; i += size) chunks.push(ws.slice(i, i + size));
     await Promise.all(chunks.map(async (ch, i) => {
       await sleep(i * 110);
-      const c = await grab();
+      const c = spawn(role);
       for (let j = 0; j < ch.length; j++) {
         const r = pr(ch[j]);
         await fly(c, r.left + r.width * .6, r.top + r.height * .7, j ? rand(130, 260) : rand(450, 750));
         if (!j || Math.random() < .3) click(c);
         ch[j].classList.add('in');
       }
-      release(c);
+      park(c, ch[ch.length - 1], .6, .7);
     }));
   }
   async function buildTile(t) {
-    const [c, h1, h2] = await Promise.all([grab(), grab(), grab()]);
-    const r = pr(t), k = 1 / .94, w = r.width * k, h = r.height * k;
-    const x0 = r.left + r.width / 2 - w / 2, y0 = r.top + r.height / 2 - h / 2;
-    await Promise.all([fly(c, x0, y0, rand(500, 800)), fly(h1, x0 + w, y0, rand(500, 800)), fly(h2, x0, y0 + h, rand(500, 800))]);
+    const c = spawn('box'), h1 = spawn('handle'), h2 = spawn('handle');
+    const r = pr(t), k = 1 / .94, w = r.width, h = r.height;
+    // start from the .94-scaled rect, end on the real one
+    const x0 = r.left + w * (1 - .94) / 2, y0 = r.top + h * (1 - .94) / 2, sw = w * .94, sh = h * .94;
+    await Promise.all([fly(c, x0, y0, rand(500, 800)), fly(h1, x0 + sw, y0, rand(500, 800)), fly(h2, x0, y0 + sh, rand(500, 800))]);
     click(c);
-    const o = await drawBox(c, x0, y0, w, h, 750, '', [[h1, x0 + w, y0 + h * .5], [h2, x0 + w * .5, y0 + h]]);
+    const o = await drawBox(c, r.left, r.top, w, h, 750, [[h1, r.right, r.top + h * .5], [h2, r.left + w * .5, r.bottom]]);
     click(c); t.classList.add('in'); dropBox(o);
-    [c, h1, h2].forEach(release);
-  }
-  // idle cursors keep drawing selection boxes around things
-  async function sketch() {
-    const els = $('.tile.in,.spec.in,.btn.in').filter(e => { const r = e.getBoundingClientRect(); return r.bottom > 40 && r.top < innerHeight - 40; });
-    if (!els.length) return;
-    const el = els[Math.floor(Math.random() * els.length)], r = pr(el), p = 10;
-    const c = await grab();
-    await fly(c, r.left - p, r.top - p, rand(500, 800)); click(c);
-    const o = await drawBox(c, r.left - p, r.top - p, r.width + 2 * p, r.height + 2 * p, 650, el.classList.contains('tile') ? '' : 'sm');
-    click(c); await sleep(700); dropBox(o); release(c);
+    park(c, t, 1, 1); park(h1, t, 1, .5); park(h2, t, .5, 1);
   }
   async function buildPixels(box) {
     const px = $('.px', box), bands = 11, rows = Math.ceil(N / bands), dur = 1500;
     px.forEach(p => p.style.transitionDelay = (+p.dataset.x / N * dur + (+p.dataset.y % rows) * 25) + 'ms');
-    const cs = await Promise.all(Array.from({ length: bands }, grab));
-    const r = pr(box);
-    await Promise.all(cs.map((c, b) => fly(c, r.left, r.top + (b + .5) * rows / N * r.height, rand(500, 900))));
+    const cs = Array.from({ length: bands }, (_, b) => spawn('pixels·' + String(b + 1).padStart(2, '0')));
+    const r = pr(box), fy = b => (b + .5) * rows / N;
+    await Promise.all(cs.map((c, b) => fly(c, r.left, r.top + fy(b) * r.height, rand(500, 900))));
     box.classList.add('go');
-    await Promise.all(cs.map(async c => {
+    await Promise.all(cs.map(async (c, b) => {
       const y = c._y, a = c.animate([
         { transform: `translate(${r.left}px,${y}px)` },
         { transform: `translate(${r.left + r.width * .5}px,${y + rand(-6, 6)}px)` },
@@ -371,20 +382,24 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
       ], { duration: dur, easing: 'linear', fill: 'forwards' });
       c._x = r.right;
       await a.finished.catch(() => {}); a.commitStyles(); a.cancel();
-      click(c);
+      click(c); park(c, box, 1, fy(b));
     }));
-    cs.forEach(release);
     px.forEach(p => p.style.transitionDelay = '');
-    idleToggle(box);
-  }
-  // cursors keep fiddling with the lamp switch
-  function idleToggle(box) {
-    setInterval(async () => {
-      const c = await grab(), b = pr(box.querySelector('.px.l'));
-      await fly(c, b.left, b.top, 900); click(c); box.classList.toggle('dim');
-      await sleep(1600); click(c); box.classList.toggle('dim'); release(c);
+    // one claude owns the lamp switch and stays right there
+    const bulb = box.querySelector('.px.l'), sw = spawn('switch'), b = pr(bulb);
+    await fly(sw, b.left + b.width / 2, b.top + b.height / 2, 900); click(sw); park(sw, bulb, .5, .5);
+    setInterval(() => {
+      click(sw); box.classList.toggle('dim');
+      setTimeout(() => { click(sw); box.classList.toggle('dim'); }, 1800);
     }, 9000);
   }
+  // parked claudes stay put but stay alive: a tiny nudge or click now and then
+  setInterval(() => {
+    const c = crew[Math.floor(Math.random() * crew.length)];
+    if (!c || !c._a) return;
+    if (Math.random() < .5) click(c);
+    c.animate([{ translate: '0 0' }, { translate: `${rand(-4, 4)}px ${rand(-4, 4)}px` }, { translate: '0 0' }], { duration: 900, easing: 'ease-in-out' });
+  }, 600);
 
   async function run(u) {
     if (u.dataset.b === 'tile') return (u._p = buildTile(u));
@@ -399,8 +414,7 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
   }
 
   // hero/nav on load, sections as they scroll in
-  setInterval(sketch, 3500);
-  const heroEls =[document.querySelector('nav'), document.querySelector('.hero')];
+  const heroEls = [document.querySelector('nav'), document.querySelector('.hero')];
   heroEls.forEach((el, i) => orchestrate(el, i * 400, 110));
   const io = new IntersectionObserver(es => es.forEach(e => {
     if (e.isIntersecting) { io.unobserve(e.target); orchestrate(e.target, 0, 150); }
