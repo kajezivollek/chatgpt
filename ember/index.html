@@ -76,18 +76,15 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
 .js .lamp.go .px{opacity:1;transform:none;transition:opacity .3s,transform .3s,background .5s,box-shadow .5s}
 .js .tile{transition:background .6s,border-color .6s,transform .6s}
 .js .tile:not(.in){background:transparent;border-color:transparent;transform:scale(.94)}
-.tile::after{content:"";position:absolute;inset:-1px;border:1.5px dashed var(--accent);border-radius:26px;opacity:0;transition:opacity .3s;pointer-events:none}
-.tile.sel::after{opacity:.9}
-.hd{position:absolute;width:7px;height:7px;background:#fff;border:1.5px solid var(--accent);opacity:0;z-index:2}
-.tile.sel .hd{opacity:1}
-.hd:nth-of-type(1){left:-4px;top:-4px}.hd:nth-of-type(2){right:-4px;top:-4px}
-.hd:nth-of-type(3){left:-4px;bottom:-4px}.hd:nth-of-type(4){right:-4px;bottom:-4px}
+.draw{position:absolute;z-index:97;pointer-events:none;border:1.5px dashed var(--accent);background:#d9775714;border-radius:26px}
+.draw.sm{border-radius:14px}
+.draw span{position:absolute;right:-1px;bottom:-21px;font:700 8px/1 ui-monospace,SFMono-Regular,monospace;padding:3px 6px;border-radius:4px;background:var(--accent);color:#1a0f0a;white-space:nowrap}
 
-/* cursors */
-.cur{position:fixed;left:0;top:0;z-index:99;pointer-events:none;will-change:transform;opacity:0;transition:opacity .4s}
+/* cursors (anchored to the page, so they scroll with it) */
+.cur{position:absolute;left:0;top:0;z-index:99;pointer-events:none;will-change:transform;opacity:0;transition:opacity .4s}
 .cur svg{width:13px;height:13px;display:block;filter:drop-shadow(0 1px 1px #0009)}
 .cur span{position:absolute;left:10px;top:11px;font:700 7px/1 ui-monospace,SFMono-Regular,monospace;padding:2px 4px;border-radius:4px;background:var(--c);color:#1a0f0a;white-space:nowrap}
-.rip{position:fixed;left:0;top:0;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:1.5px solid var(--accent);pointer-events:none;z-index:98}
+.rip{position:absolute;left:0;top:0;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:1.5px solid var(--accent);pointer-events:none;z-index:98}
 .count{position:fixed;left:16px;bottom:16px;z-index:100;font:600 12px var(--font);background:#1d1916ee;border:1px solid var(--line);color:var(--muted);padding:8px 13px;border-radius:99px;backdrop-filter:blur(8px)}
 .count b{color:var(--accent);font-variant-numeric:tabular-nums}
 .count i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:7px}
@@ -237,9 +234,6 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
   });
   $('[data-t]').forEach(split);
 
-  // tile selection handles
-  $('.tile').forEach(t => { for (let i = 0; i < 4; i++) t.append(Object.assign(document.createElement('i'), { className: 'hd' })); });
-
   if (reduce) {
     $('.w,[data-b],.lamp').forEach(e => e.classList.add('in', 'go'));
     $('[data-count]').forEach(e => e.firstChild.textContent = e.dataset.count);
@@ -257,7 +251,7 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
     c.className = 'cur';
     c.style.setProperty('--c', `hsl(${hue} 70% ${rand(58, 66)}%)`);
     c.innerHTML = `<svg viewBox="0 0 14 15"><path d="M1 1v11.5l3.2-2.9 2.1 4.6 2-.9-2.1-4.5 4.3-.2z" fill="var(--c)" stroke="#1a0f0a" stroke-width="1"/></svg><span>claude·${String(pool.length + 1).padStart(2, '0')}</span>`;
-    c._x = Math.random() < .5 ? -30 : innerWidth + 30; c._y = rand(0, innerHeight);
+    c._x = Math.random() < .5 ? -30 : innerWidth + 30; c._y = scrollY + rand(0, innerHeight);
     c.style.transform = `translate(${c._x}px,${c._y}px)`;
     document.body.append(c);
     return c;
@@ -275,16 +269,20 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
     c._busy = false; tally();
     c._t = setTimeout(() => { if (!c._busy) c.style.opacity = 0; }, rand(900, 2600));
   }
-  async function fly(c, x, y, d = 600) {
+  const EASE = 'cubic-bezier(.4,.1,.2,1)';
+  // page-space rect (cursors live in the page, not the viewport)
+  const pr = el => {
+    const r = el.getBoundingClientRect(), l = r.left + scrollX, t = r.top + scrollY;
+    return { left: l, top: t, right: l + r.width, bottom: t + r.height, width: r.width, height: r.height };
+  };
+  async function fly(c, x, y, d = 600, straight = false) {
     const x0 = c._x, y0 = c._y;
-    x = Math.max(8, Math.min(innerWidth - 24, x)); y = Math.max(8, Math.min(innerHeight - 16, y));
+    x = Math.max(8, Math.min(innerWidth - 24, x)); y = Math.max(8, Math.min(document.documentElement.scrollHeight - 16, y));
     c._x = x; c._y = y;
-    const far = Math.hypot(x - x0, y - y0) > 80, j = far ? 110 : 12;
-    const a = c.animate([
-      { transform: `translate(${x0}px,${y0}px)` },
-      { transform: `translate(${(x0 + x) / 2 + rand(-j, j)}px,${(y0 + y) / 2 + rand(-j, j)}px)`, offset: .55 },
-      { transform: `translate(${x}px,${y}px)` }
-    ], { duration: d, easing: 'cubic-bezier(.4,.1,.2,1)', fill: 'forwards' });
+    const far = !straight && Math.hypot(x - x0, y - y0) > 80, j = far ? 110 : 12;
+    const kf = [{ transform: `translate(${x0}px,${y0}px)` }, { transform: `translate(${x}px,${y}px)` }];
+    if (!straight) kf.splice(1, 0, { transform: `translate(${(x0 + x) / 2 + rand(-j, j)}px,${(y0 + y) / 2 + rand(-j, j)}px)`, offset: .55 });
+    const a = c.animate(kf, { duration: d, easing: EASE, fill: 'forwards' });
     try { await a.finished; a.commitStyles(); } catch (e) {}
     a.cancel();
   }
@@ -295,10 +293,21 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
     r.animate([{ opacity: .9, scale: '.2' }, { opacity: 0, scale: '1.5' }], { duration: 450 }).finished.then(() => r.remove());
     c.animate([{ scale: 1 }, { scale: .75 }, { scale: 1 }], { duration: 160 });
   }
+  // a cursor drags out a box (Figma-style), helpers pull the other corners
+  async function drawBox(c, x0, y0, w, h, d, cls = '', helpers = []) {
+    const o = document.createElement('div'), tag = document.createElement('span');
+    o.className = 'draw ' + cls; o.style.left = x0 + 'px'; o.style.top = y0 + 'px';
+    o.style.width = o.style.height = '0px'; o.append(tag); document.body.append(o);
+    const a = o.animate([{ width: '0px', height: '0px' }, { width: w + 'px', height: h + 'px' }], { duration: d, easing: EASE, fill: 'forwards' });
+    (function f() { tag.textContent = `${Math.round(o.offsetWidth)} × ${Math.round(o.offsetHeight)}`; if (a.playState === 'running') requestAnimationFrame(f); })();
+    await Promise.all([fly(c, x0 + w, y0 + h, d, true), ...helpers.map(([hc, x, y]) => fly(hc, x, y, d, true))]);
+    return o;
+  }
+  const dropBox = o => o.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, fill: 'forwards' }).finished.then(() => o.remove());
 
   /* ---- builders ---- */
   async function buildPlain(el) {
-    const c = await grab(), r = el.getBoundingClientRect();
+    const c = await grab(), r = pr(el);
     await fly(c, r.left + r.width * rand(.25, .75), r.top + r.height * rand(.25, .75), rand(500, 800));
     click(c); el.classList.add('in');
     if (el.dataset.count) countUp(el);
@@ -319,7 +328,7 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
       await sleep(i * 110);
       const c = await grab();
       for (let j = 0; j < ch.length; j++) {
-        const r = ch[j].getBoundingClientRect();
+        const r = pr(ch[j]);
         await fly(c, r.left + r.width * .6, r.top + r.height * .7, j ? rand(130, 260) : rand(450, 750));
         if (!j || Math.random() < .3) click(c);
         ch[j].classList.add('in');
@@ -328,21 +337,30 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
     }));
   }
   async function buildTile(t) {
-    t.classList.add('sel');
-    const cs = await Promise.all([0, 1, 2, 3].map(grab));
-    const r = t.getBoundingClientRect(), k = 1 / .94, cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    const sx = [-1, 1, -1, 1], sy = [-1, -1, 1, 1];
-    await Promise.all(cs.map((c, i) => fly(c, cx + sx[i] * r.width / 2, cy + sy[i] * r.height / 2, rand(500, 850))));
-    cs.forEach(click); t.classList.add('in');
-    await Promise.all(cs.map((c, i) => fly(c, cx + sx[i] * r.width / 2 * k, cy + sy[i] * r.height / 2 * k, 600)));
-    t.classList.remove('sel');
-    cs.forEach(release);
+    const [c, h1, h2] = await Promise.all([grab(), grab(), grab()]);
+    const r = pr(t), k = 1 / .94, w = r.width * k, h = r.height * k;
+    const x0 = r.left + r.width / 2 - w / 2, y0 = r.top + r.height / 2 - h / 2;
+    await Promise.all([fly(c, x0, y0, rand(500, 800)), fly(h1, x0 + w, y0, rand(500, 800)), fly(h2, x0, y0 + h, rand(500, 800))]);
+    click(c);
+    const o = await drawBox(c, x0, y0, w, h, 750, '', [[h1, x0 + w, y0 + h * .5], [h2, x0 + w * .5, y0 + h]]);
+    click(c); t.classList.add('in'); dropBox(o);
+    [c, h1, h2].forEach(release);
+  }
+  // idle cursors keep drawing selection boxes around things
+  async function sketch() {
+    const els = $('.tile.in,.spec.in,.btn.in').filter(e => { const r = e.getBoundingClientRect(); return r.bottom > 40 && r.top < innerHeight - 40; });
+    if (!els.length) return;
+    const el = els[Math.floor(Math.random() * els.length)], r = pr(el), p = 10;
+    const c = await grab();
+    await fly(c, r.left - p, r.top - p, rand(500, 800)); click(c);
+    const o = await drawBox(c, r.left - p, r.top - p, r.width + 2 * p, r.height + 2 * p, 650, el.classList.contains('tile') ? '' : 'sm');
+    click(c); await sleep(700); dropBox(o); release(c);
   }
   async function buildPixels(box) {
     const px = $('.px', box), bands = 11, rows = Math.ceil(N / bands), dur = 1500;
     px.forEach(p => p.style.transitionDelay = (+p.dataset.x / N * dur + (+p.dataset.y % rows) * 25) + 'ms');
     const cs = await Promise.all(Array.from({ length: bands }, grab));
-    const r = box.getBoundingClientRect();
+    const r = pr(box);
     await Promise.all(cs.map((c, b) => fly(c, r.left, r.top + (b + .5) * rows / N * r.height, rand(500, 900))));
     box.classList.add('go');
     await Promise.all(cs.map(async c => {
@@ -362,7 +380,7 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
   // cursors keep fiddling with the lamp switch
   function idleToggle(box) {
     setInterval(async () => {
-      const c = await grab(), b = box.querySelector('.px.l').getBoundingClientRect();
+      const c = await grab(), b = pr(box.querySelector('.px.l'));
       await fly(c, b.left, b.top, 900); click(c); box.classList.toggle('dim');
       await sleep(1600); click(c); box.classList.toggle('dim'); release(c);
     }, 9000);
@@ -381,7 +399,8 @@ footer{color:var(--muted);font-size:13px;padding:40px 0 90px;max-width:36em}
   }
 
   // hero/nav on load, sections as they scroll in
-  const heroEls = [document.querySelector('nav'), document.querySelector('.hero')];
+  setInterval(sketch, 3500);
+  const heroEls =[document.querySelector('nav'), document.querySelector('.hero')];
   heroEls.forEach((el, i) => orchestrate(el, i * 400, 110));
   const io = new IntersectionObserver(es => es.forEach(e => {
     if (e.isIntersecting) { io.unobserve(e.target); orchestrate(e.target, 0, 150); }
